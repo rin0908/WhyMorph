@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 
+import { generationConfig } from "../../lib/generation-config";
 import {
   ScenarioDefinitionSchema,
   ScenarioOutputSchema,
@@ -9,10 +10,9 @@ import {
 } from "../../lib/scenario-schema";
 import { evaluateScenario } from "../../lib/simulation";
 
-const MODEL = "gpt-5.6";
-const IMAGE_MODEL = "gpt-image-2";
 const MAX_BODY_BYTES = 4_096;
 const MAX_OUTPUT_TOKENS = 4_600;
+const GENERATION_TIMEOUT_MS = 120_000;
 const RATE_LIMIT = 3;
 const RATE_WINDOW_MS = 5 * 60_000;
 const MAX_RATE_LIMIT_BUCKETS = 1_024;
@@ -127,6 +127,7 @@ export function extractWebSources(
 
   for (const item of output) {
     if (!isRecord(item) || item.type !== "web_search_call") continue;
+    if (item.status !== undefined && item.status !== "completed") continue;
     const action = item.action;
     if (!isRecord(action) || action.type !== "search") continue;
     const sources = Array.isArray(action.sources) ? action.sources : [];
@@ -189,17 +190,23 @@ export function verifyScenarioExecutable(
 async function generateScenarioVisual(
   client: OpenAI,
   input: ScenarioRequest,
+  model: string,
+  timeout: number,
+  signal: AbortSignal,
 ): Promise<GeneratedScenarioVisual | null> {
   try {
-    const result = await client.images.generate({
-      model: IMAGE_MODEL,
-      prompt: buildScenarioImagePrompt(input),
-      size: "1536x512",
-      quality: "medium",
-      output_format: "webp",
-      output_compression: 78,
-      background: "opaque",
-    });
+    const result = await client.images.generate(
+      {
+        model,
+        prompt: buildScenarioImagePrompt(input),
+        size: "1536x512",
+        quality: "medium",
+        output_format: "webp",
+        output_compression: 78,
+        background: "opaque",
+      },
+      { timeout, signal },
+    );
     const encoded = result.data?.[0]?.b64_json;
     if (!encoded) return null;
     return {
@@ -367,29 +374,31 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  const apiKey = process.env.OPENAI_API_KEY;
+  const { apiKey, scenarioModel, imageModel } = generationConfig();
   if (!apiKey) {
     return errorResponse(
       503,
       "SERVER_MISCONFIGURED",
-      "この環境ではGPT生成がまだ設定されていません。ローカル火山シナリオは引き続き操作できます。",
+      "この環境ではテーマ生成が未設定です。火山と雨・雷の実験はそのまま使えます。",
     );
   }
 
+  const deadline = Date.now() + GENERATION_TIMEOUT_MS;
+  let client: OpenAI;
   let outputText: string;
-  let sources: ScenarioSource[] = [];
-  let visual: GeneratedScenarioVisual | null = null;
+  let sources: ScenarioSource[];
+  let searched: boolean;
 
   try {
-    const client = new OpenAI({
+    client = new OpenAI({
       apiKey,
-      timeout: 120_000,
+      timeout: GENERATION_TIMEOUT_MS,
       maxRetries: 0,
     });
 
-    const [response, generatedVisual] = await Promise.all([
-      client.responses.create({
-        model: MODEL,
+    const response = await client.responses.create(
+      {
+        model: scenarioModel,
         store: false,
         max_output_tokens: MAX_OUTPUT_TOKENS,
         reasoning: { effort: "low" },
@@ -398,22 +407,37 @@ export async function POST(request: Request): Promise<Response> {
         tools: [{ type: "web_search", search_context_size: "low" }],
         tool_choice: "required",
         include: ["web_search_call.action.sources"],
-        text: {
-          format: scenarioTextFormat,
-        },
-      }),
-      generateScenarioVisual(client, parsedRequest.data),
-    ]);
+        text: { format: scenarioTextFormat },
+      },
+      { signal: request.signal },
+    );
 
+    if (response.status !== "completed") {
+      return errorResponse(
+        502,
+        "INCOMPLETE_MODEL_OUTPUT",
+        "シナリオの生成が完了しませんでした。テーマを絞ってもう一度お試しください。",
+      );
+    }
     outputText = response.output_text?.trim() ?? "";
+    searched = response.output.some(
+      (item) => item.type === "web_search_call" && item.status === "completed",
+    );
     sources = extractWebSources(response.output);
-    visual = generatedVisual;
   } catch (error) {
     if (error instanceof OpenAI.APIError) {
       console.error("[scenario] OpenAI request failed", {
         status: error.status,
         name: error.name,
       });
+
+      if (error.status === 404) {
+        return errorResponse(
+          503,
+          "MODEL_UNAVAILABLE",
+          "指定された生成モデルを利用できません。管理者はモデル名と利用権限を確認してください。",
+        );
+      }
 
       if (error.status === 401 || error.status === 403) {
         return errorResponse(
@@ -505,10 +529,19 @@ export async function POST(request: Request): Promise<Response> {
           },
         };
 
+  // Only spend the remaining time and image budget on a usable scenario.
+  const remaining = deadline - Date.now();
+  const visual =
+    imageModel && remaining > 0 && !request.signal.aborted
+      ? await generateScenarioVisual(
+          client, parsedRequest.data, imageModel, remaining, request.signal,
+        )
+      : null;
+
   return json(
     {
       scenario,
-      evidence: { searched: true, sources },
+      evidence: { searched, sources },
       visual,
     },
     200,
