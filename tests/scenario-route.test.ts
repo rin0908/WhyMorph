@@ -121,6 +121,14 @@ test("Web検索の実出力からHTTPS出典だけを重複なく抽出する", 
     },
     {
       type: "web_search_call",
+      status: "failed",
+      action: {
+        type: "search",
+        sources: [{ type: "url", url: "https://failed-search.example/" }],
+      },
+    },
+    {
+      type: "web_search_call",
       action: {
         type: "open_page",
         url: "https://not-a-search-source.example/",
