@@ -85,6 +85,13 @@ export const RAIN_LIGHTNING_DEFAULTS = {
   updraft: 15,
 } as const satisfies RainLightningInputs;
 
+// Hold two inputs constant so learners can isolate the effect of instability.
+export const STORM_COMPARISON = [60, 80, 95].map((instability) => ({
+  waterVapor: 100,
+  instability,
+  updraft: 100,
+})) satisfies readonly RainLightningInputs[];
+
 export const RAIN_LIGHTNING_INPUTS = {
   waterVapor: {
     label: "空気中の水蒸気量",
