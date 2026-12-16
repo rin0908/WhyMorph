@@ -6,6 +6,7 @@ import {
   RAIN_LIGHTNING_DEFAULTS,
   RAIN_LIGHTNING_DISCLAIMERS,
   RAIN_LIGHTNING_THRESHOLDS,
+  STORM_COMPARISON,
   createRainLightningInputs,
   evaluateRainLightning,
   normalizeRainLightningInputs,
@@ -13,6 +14,18 @@ import {
   type RainLightningInputs,
   type RainLightningStateId,
 } from "../app/data/rain-lightning";
+
+test("比較実験は水蒸気と上昇気流を固定し、不安定さだけで強雨・雷雲・雷を再現する", () => {
+  const results = STORM_COMPARISON.map((inputs) => {
+    assert.equal(inputs.waterVapor, 100);
+    assert.equal(inputs.updraft, 100);
+    return evaluateRainLightning(inputs);
+  });
+  assert.deepEqual(results.map((result) => result.state), [
+    "heavy_rain", "thundercloud", "lightning",
+  ]);
+  assert.deepEqual(results.map((result) => result.flags.lightning), [false, false, true]);
+});
 
 const stateWith = (
   changes: Partial<RainLightningInputs>,

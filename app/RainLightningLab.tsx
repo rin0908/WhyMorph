@@ -8,6 +8,7 @@ import {
   RAIN_LIGHTNING_INPUT_KEYS,
   RAIN_LIGHTNING_INPUTS,
   RAIN_LIGHTNING_THRESHOLDS,
+  STORM_COMPARISON,
   createRainLightningInputs,
   evaluateRainLightning,
   setRainLightningInput,
@@ -214,13 +215,31 @@ export function RainLightningLab() {
           </div>
         </aside>
 
-        <div className={styles.wxVisual}>
+        <div className={styles.wxVisual} id="storm-comparison">
           <div className={styles.wxVisualHeading}>
             <div>
               <span>SKY SECTION / LIVE</span>
               <h3>空・雲・雨・電荷の変化</h3>
             </div>
             <b>● SIMULATION ACTIVE</b>
+          </div>
+
+          <div className={styles.wxCompare} role="group" aria-label="大気の不安定さを比較">
+            <p>水蒸気と上昇気流を100にそろえて、大気の不安定さだけを変えてみよう。</p>
+            <div>
+              {STORM_COMPARISON.map((sample) => (
+                <button
+                  key={sample.instability}
+                  type="button"
+                  aria-pressed={RAIN_LIGHTNING_INPUT_KEYS.every(
+                    (key) => inputs[key] === sample[key],
+                  )}
+                  onClick={() => setInputs(sample)}
+                >
+                  不安定さ <b>{sample.instability}</b>
+                </button>
+              ))}
+            </div>
           </div>
 
           <div
