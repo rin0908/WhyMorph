@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties, FormEvent } from "react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { RainLightningLab } from "./RainLightningLab";
 import { VOLCANO_SCENARIO } from "./data/volcano";
 import { ScenarioDefinitionSchema } from "./lib/scenario-schema";
@@ -108,7 +108,13 @@ function apiErrorMessage(body: unknown) {
     : null;
 }
 
-export function VolcanoLab() {
+export function VolcanoLab({
+  generationEnabled,
+  imagesEnabled,
+}: {
+  generationEnabled: boolean;
+  imagesEnabled: boolean;
+}) {
   const [scenario, setScenario] =
     useState<ScenarioDefinition<string>>(LOCAL_SCENARIO);
   const [state, setState] = useState<SimulationState<string>>(() =>
@@ -120,6 +126,7 @@ export function VolcanoLab() {
     "原因と結果の関係を、変数を操作しながら理解したい",
   );
   const [gen, setGen] = useState<GenStatus>("idle");
+  const pending = useRef<AbortController | null>(null);
   const [genTitle, setGenTitle] = useState<string | null>(null);
   const [genMessage, setGenMessage] = useState("");
   const [sources, setSources] =
@@ -143,7 +150,7 @@ export function VolcanoLab() {
   );
   const derivedDisplay = derivedValue.toFixed(derivedSpec.precision);
   const values = state.variables;
-  const isVolcano = scenario.id === VOLCANO_SCENARIO.id;
+  const isVolcano = scenario === LOCAL_SCENARIO;
   const style = {
     "--alert": result.alert.color,
     "--pressure": String(derivedRatio * 360) + "deg",
@@ -168,6 +175,8 @@ export function VolcanoLab() {
   }
 
   function restoreLocalDemo() {
+    pending.current?.abort();
+    pending.current = null;
     setScenario(LOCAL_SCENARIO);
     setState(createInitialSimulationState(LOCAL_SCENARIO));
     setGen("idle");
@@ -179,15 +188,18 @@ export function VolcanoLab() {
 
   async function generate(event: FormEvent) {
     event.preventDefault();
-    if (!theme.trim() || gen === "loading") return;
+    if (!generationEnabled || pending.current) return;
 
+    const controller = new AbortController();
+    pending.current = controller;
     setGen("loading");
-    setGenMessage("回答・根拠・因果モデル・写実画像を生成しています…");
+    setGenMessage("資料を調べて、条件を変えながら試せる実験を作っています…");
     setGenTitle(null);
 
     try {
       const response = await fetch("/api/scenario", {
         method: "POST",
+        signal: controller.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           theme: theme.trim(),
@@ -196,6 +208,7 @@ export function VolcanoLab() {
         }),
       });
       const body: unknown = await response.json().catch(() => null);
+      if (controller.signal.aborted) return;
       if (!response.ok) {
         throw new Error(
           apiErrorMessage(body) ?? "シナリオを生成できませんでした。",
@@ -215,16 +228,19 @@ export function VolcanoLab() {
       setGen("success");
       setGenMessage(
         generated.visual
-          ? "GPT-5.6の回答と根拠、構造化モデル、通常／結果の写実画像を読み込みました。"
-          : "回答と根拠、構造化モデルを読み込みました。画像生成は完了しなかったため、因果マップで表示します。",
+          ? "スライダーを動かして、どの条件で画像が切り替わるか試してみましょう。"
+          : "因果マップで、3つの条件が結果にどう影響するか試してみましょう。",
       );
     } catch (error) {
+      if (controller.signal.aborted) return;
       setGen("error");
       setGenMessage(
-        error instanceof Error
+        error instanceof Error && !(error instanceof TypeError)
           ? error.message
-          : "生成サービスに接続できませんでした。ローカル火山デモはそのまま利用できます。",
+          : "生成サービスに接続できませんでした。表示中の実験はそのまま使えます。",
       );
+    } finally {
+      if (pending.current === controller) pending.current = null;
     }
   }
 
@@ -243,26 +259,26 @@ export function VolcanoLab() {
     <main className="lab" style={style} id="top">
       <header>
         <a className="brand" href="#top">
-          <b>C</b>
+          <b aria-hidden="true">W</b>
           <span>
             <strong>WhyMorph</strong>
             <small>CAUSE &amp; EFFECT LAB / 01</small>
           </span>
         </a>
         <nav aria-label="ページ内ナビ">
-          <a href="#experiment">火山</a>
+          <a href="#experiment">{isVolcano ? "火山" : "作った実験"}</a>
           <a href="#rain-lightning-experiment">雨と雷</a>
           <a href="#evidence">回答と根拠</a>
           <a href="#learn">しくみ</a>
         </nav>
-        <a className="gpt-link" href="#scenario">
-          GPTでテーマ生成
+        <a className="gpt-link" href={generationEnabled ? "#scenario" : "#experience-title"}>
+          {generationEnabled ? "GPTで実験を作る" : "実験を選ぶ"}
         </a>
       </header>
 
       <section className="hero">
         <p className="kicker">
-          <i>GPT-5.6 + LIVE MODEL</i> 因果シミュレーション・ラボ
+          <i>WHYMORPH</i> 因果シミュレーション・ラボ
         </p>
         <h1>
           「なぜ？」を、
@@ -270,14 +286,15 @@ export function VolcanoLab() {
           <em>操作できる学びへ。</em>
         </h1>
         <p className="lead">
-          GPT-5.6が自由な学習テーマを構造化し、複数の条件と結果を操作できる実験へ変換します。
-          火山の変化と、晴れから雲・雨・雷へ移る空の変化を操作して体験できます。
+          火山の中にガスがたまるとどうなる？ 強い雨でも雷が鳴らないのはなぜ？
+          3つの条件をひとつずつ変えて、結果を確かめてみましょう。
+          {generationEnabled && "GPTで自分の疑問から実験を作ることもできます。"}
         </p>
         <div className="meta">
           <span>MODEL　{scenario.title}</span>
           <span>CONTEXT　{scenario.location}</span>
           <span>
-            ● {gen === "success" ? "GPT-5.6 GENERATED" : "LOCAL VOLCANO DEMO"}
+            ● {isVolcano ? "LOCAL VOLCANO DEMO" : "GPT GENERATED"}
           </span>
         </div>
       </section>
@@ -287,7 +304,10 @@ export function VolcanoLab() {
           <p className="kicker">CHOOSE AN EXPERIENCE</p>
           <h2 id="experience-title">どの「なぜ？」から試す？</h2>
         </div>
-        <a href="#experiment">
+        <a
+          href="#experiment"
+          onClick={!isVolcano || gen === "loading" ? restoreLocalDemo : undefined}
+        >
           <span>EXPERIENCE / 01</span>
           <strong>火山はなぜ噴火する？</strong>
           <small>3つの原因から圧力と噴火を観察</small>
@@ -337,7 +357,7 @@ export function VolcanoLab() {
                       <small>{control.shortLabel}</small>
                     </label>
                     <output>
-                      {Math.round(value)}
+                      {value}
                       <i>{control.unit}</i>
                     </output>
                   </div>
@@ -431,7 +451,7 @@ export function VolcanoLab() {
                   {KEYS.map((key) => (
                     <span key={key}>
                       <small>{scenario.variables[key].shortLabel}</small>
-                      <strong>{Math.round(values[key])}</strong>
+                      <strong>{values[key]}</strong>
                       <i>{scenario.variables[key].unit}</i>
                     </span>
                   ))}
@@ -439,7 +459,7 @@ export function VolcanoLab() {
               </div>
             ) : (
               <div className="causal-map">
-                <p>GPT-5.6 STRUCTURED SIMULATION</p>
+                <p>CAUSE &amp; EFFECT</p>
                 <div className="cause-row">
                   {KEYS.map((key) => (
                     <article
@@ -451,7 +471,7 @@ export function VolcanoLab() {
                       }
                     >
                       <span>{scenario.variables[key].shortLabel}</span>
-                      <strong>{Math.round(values[key])}</strong>
+                      <strong>{values[key]}</strong>
                       <small>{scenario.variables[key].unit}</small>
                     </article>
                   ))}
@@ -546,7 +566,9 @@ export function VolcanoLab() {
                 "confidence " + scenario.learning.confidence.level
               }
             >
-              <strong>モデル信頼度（GPT自己評価）：{confidenceLabel}</strong>
+              <strong>
+                {isVolcano ? "教材の信頼度" : "モデル信頼度（GPT自己評価）"}　{confidenceLabel}
+              </strong>
               <p>{scenario.learning.confidence.rationale}</p>
             </div>
           </article>
@@ -599,8 +621,8 @@ export function VolcanoLab() {
             安全なルールでつなぐ。
           </h2>
           <p>
-            GPT-5.6はコードではなく構造化JSONを生成します。実行時は許可済み演算子だけを評価し、
-            AIが作ったJavaScriptを直接実行しません。
+            実験のルールはデータとして保存されます。GPTが作ったルールも検証し、
+            許可された計算だけをブラウザで実行します。
           </p>
         </div>
         <ol>
@@ -630,73 +652,87 @@ export function VolcanoLab() {
 
       <section className="scenario" id="scenario">
         <div>
-          <p className="kicker">GPT-5.6 SCENARIO GENERATOR</p>
+          <p className="kicker">GPT SCENARIO GENERATOR</p>
           <h2>
             次の「なぜ？」を
             <br />
             実験に変える。
           </h2>
           <p className="scenario-copy">
-            GPT-5.6が回答と根拠を調べ、変数・ルール・ミッションへ変換します。GPT Image 2は通常状態と結果状態の写実画像を作り、閾値に合わせて切り替えます。
+            GPTが資料を調べ、学びたいテーマから3つの変数とミッションを作ります。
+            {imagesEnabled && "画像を生成できたときは、条件に応じて実験前後の様子を見比べられます。"}
           </p>
         </div>
-        <form onSubmit={generate} aria-busy={gen === "loading"}>
-          <div className="field">
-            <label htmlFor="theme">学習テーマ</label>
-            <input
-              id="theme"
-              value={theme}
-              onChange={(event) => setTheme(event.target.value)}
-              placeholder="例：虹はなぜできるの？"
-              maxLength={100}
-              required
-            />
-          </div>
-          <div className="form-row">
+        {generationEnabled ? (
+          <form onSubmit={generate} aria-busy={gen === "loading"}>
             <div className="field">
-              <label htmlFor="audience">対象</label>
+              <label htmlFor="theme">学習テーマ</label>
               <input
-                id="audience"
-                value={audience}
-                onChange={(event) => setAudience(event.target.value)}
-                maxLength={80}
+                id="theme"
+                value={theme}
+                onChange={(event) => setTheme(event.target.value)}
+                placeholder="例：虹はなぜできるの？"
+                minLength={2}
+                maxLength={100}
                 required
               />
             </div>
-            <div className="field">
-              <label htmlFor="learning-goal">学びたいこと</label>
-              <input
-                id="learning-goal"
-                value={learningGoal}
-                onChange={(event) => setLearningGoal(event.target.value)}
-                maxLength={200}
-                required
-              />
+            <div className="form-row">
+              <div className="field">
+                <label htmlFor="audience">対象</label>
+                <input
+                  id="audience"
+                  value={audience}
+                  onChange={(event) => setAudience(event.target.value)}
+                  minLength={2}
+                  maxLength={80}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="learning-goal">学びたいこと</label>
+                <input
+                  id="learning-goal"
+                  value={learningGoal}
+                  onChange={(event) => setLearningGoal(event.target.value)}
+                  minLength={5}
+                  maxLength={200}
+                  required
+                />
+              </div>
             </div>
+            <button
+              className="generate-button"
+              disabled={
+                gen === "loading" ||
+                theme.trim().length < 2 ||
+                audience.trim().length < 2 ||
+                learningGoal.trim().length < 5
+              }
+            >
+              {gen === "loading"
+                ? "実験を生成中…"
+                : "因果シミュレーションを生成 →"}
+            </button>
+            <small>
+              入力内容は生成のためOpenAIに送信されます。個人情報は入力しないでください。
+            </small>
+            {genMessage && (
+              <p className={"gen " + gen} role="status">
+                {genTitle && <b>生成完了「{genTitle}」</b>}
+                <span>{genMessage}</span>
+                {gen === "success" && <a href="#experiment">作った実験を開く ↑</a>}
+              </p>
+            )}
+          </form>
+        ) : (
+          <div className="local-experiments">
+            <h3>この環境では2つの実験を使えます</h3>
+            <p>テーマ生成は未設定です。火山と雨・雷は、アカウントやAPIキーがなくても試せます。</p>
+            <a href="#experiment">火山を試す ↑</a>
+            <a href="#storm-comparison">雷の条件を比べる ↑</a>
           </div>
-          <button
-            className="generate-button"
-            disabled={
-              gen === "loading" ||
-              !theme.trim() ||
-              !audience.trim() ||
-              learningGoal.trim().length < 5
-            }
-          >
-            {gen === "loading"
-              ? "GPT-5.6で生成中…"
-              : "因果シミュレーションを生成 →"}
-          </button>
-          <small>
-            APIキーはサーバー側だけで使用します。失敗時にAI生成を偽装せず、ローカル火山デモを維持します。
-          </small>
-          {genMessage && (
-            <p className={"gen " + gen} role="status">
-              {genTitle && <b>生成完了「{genTitle}」</b>}
-              <span>{genMessage}</span>
-            </p>
-          )}
-        </form>
+        )}
       </section>
 
       <footer>

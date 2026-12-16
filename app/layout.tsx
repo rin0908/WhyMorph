@@ -5,7 +5,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "WhyMorph | Cause & Effect Lab",
   description:
-    "GPT-5.6が学習テーマを、原因と結果を操作できる因果シミュレーションへ変換する教育アプリ。",
+    "火山や雨と雷のしくみを、条件を変えて確かめる学習アプリ。GPTで自分の疑問から実験も作れます。",
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",
