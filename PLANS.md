@@ -4,7 +4,19 @@
 
 Create a data-driven educational app that turns a free learning theme into an interactive cause-and-effect simulation, with a protected volcano MVP and a complete rain-and-lightning experience.
 
-## Milestones
+## 2026-12-16 · OSS maintenance
+
+- [x] Make text and image models configurable at runtime and allow image-free generation.
+- [x] Validate and execute the scenario before allocating an image request.
+- [x] Add a one-variable storm comparison and an offline, single-file classroom demo.
+- [x] Refresh dependencies, test the SDK with mocked network responses and add GitHub Actions checks.
+- [x] Document installation, scientific assumptions, limitations and contribution paths.
+- [x] Compare live solar-panel experiments, sources and generated images on the old and new releases.
+- [ ] Evaluate quality, latency and cost across a larger set of classroom topics.
+- [ ] Publish the reviewed changes to GitHub and check the hosted workflow.
+- [x] Verify scenario and image generation on the published site.
+
+## Build Week milestones (historical)
 
 - [x] Verify environment and deployment target
 - [x] Create Sites/Vinext project scaffold
